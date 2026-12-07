@@ -1,0 +1,23 @@
+[package]
+name = "pot_helper_rs"
+version = "1.0.0"
+edition = "2021"
+
+[lib]
+name = "pot"
+crate-type = ["cdylib"]
+
+[dependencies]
+jni = { version = "0.21", default-features = false }
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc", "getrandom"] }
+android_logger = "0.14"
+libloading = "0.8"
+log = "0.4"
+parking_lot = "0.12"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
