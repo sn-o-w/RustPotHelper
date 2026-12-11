@@ -1,0 +1,32 @@
+# Android 15+ devices may use 16 KB pages: make every ABI's library loadable on them.
+#
+# getrandom 0.4 looks up getrandom() with dlsym on Android, and dlsym lives in libdl.so, which
+# the lean (no_std) build does not link. The linux_raw backend makes the getrandom system call
+# directly instead (like getrandom 0.2 did): no dlsym, no libdl. With minSdk 26 the kernel is at
+# least 3.18 and always has the call (added in 3.17), so the /dev/urandom fallback is not needed.
+#
+# aes 0.9 and polyval 0.7 use the ARMv8 crypto instructions on their own (detected at run time),
+# so the old aes_armv8 / polyval_armv8 flags are gone.
+[target.aarch64-linux-android]
+rustflags = [
+    "-C", "link-arg=-Wl,-z,max-page-size=16384",
+    "--cfg", "getrandom_backend=\"linux_raw\"",
+]
+
+[target.x86_64-linux-android]
+rustflags = [
+    "-C", "link-arg=-Wl,-z,max-page-size=16384",
+    "--cfg", "getrandom_backend=\"linux_raw\"",
+]
+
+[target.armv7-linux-androideabi]
+rustflags = [
+    "-C", "link-arg=-Wl,-z,max-page-size=16384",
+    "--cfg", "getrandom_backend=\"linux_raw\"",
+]
+
+[target.i686-linux-android]
+rustflags = [
+    "-C", "link-arg=-Wl,-z,max-page-size=16384",
+    "--cfg", "getrandom_backend=\"linux_raw\"",
+]

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RustPotHelper</string>
+    <string name="app_launcher_name">RustPotHelper</string>
+    <string name="app_version">Version %1$s</string>
+    <string name="app_description">PoToken helper for Morphe builds, with the token core written in Rust. It runs offline and has no internet access permission.</string>
+    <string name="self_test_ok">Native core: OK (%1$d byte test token)</string>
+    <string name="self_test_failed">Native core: FAILED</string>
+    <string name="show_icon">Show app icon</string>
+</resources>

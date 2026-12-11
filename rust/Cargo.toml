@@ -1,23 +1,33 @@
 [package]
-name = "pot_helper_rs"
-version = "1.0.0"
-edition = "2021"
+name = "RustPotHelper"
+version = "1.1.0"
+edition = "2024"
+description = "Native core of RustPotHelper: PoToken minting and the GMS binder protocol for Morphe builds (lean no_std build on Android)"
+license = "Apache-2.0"
 
 [lib]
-name = "pot"
-crate-type = ["cdylib"]
+name = "pot_helper"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["lean"]
+# On Android: no_std, libc allocator, raw JNI. About 8x smaller than the std build.
+# If it ever fails to link on some toolchain, build with --no-default-features (std build).
+lean = []
 
 [dependencies]
-jni = { version = "0.21", default-features = false }
-aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc", "getrandom"] }
-android_logger = "0.14"
-libloading = "0.8"
-log = "0.4"
-parking_lot = "0.12"
+# AES-128-GCM only; no allocator-backed AEAD helpers, no RNG feature (we use getrandom directly).
+aes-gcm = { version = "0.11", default-features = false, features = ["aes"] }
+getrandom = { version = "0.4", default-features = false }
+
+[dev-dependencies]
+# Only used to check our hand-written JNI function table indices against the official layout,
+# and as the function table of the fake VM in tests/fake_jvm.rs.
+jni-sys = "0.4"
 
 [profile.release]
-opt-level = "z"
+opt-level = "s"
 lto = "fat"
 codegen-units = 1
 panic = "abort"
-strip = "symbols"
+strip = true

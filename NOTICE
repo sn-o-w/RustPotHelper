@@ -1,0 +1,9 @@
+RustPotHelper
+Copyright 2026 RustPotHelper contributors
+
+This project is a Rust port of PotHelper (https://github.com/MorpheApp/PotHelper),
+Copyright 2026 Morphe, licensed under the Apache License 2.0.
+
+It implements the Google Play services client protocol and the SafeParcel wire format the way the
+microG project does (https://github.com/microg, Apache License 2.0), and it embeds constant data
+that was extracted from the original PotHelper native library (libpot.so).

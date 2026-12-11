@@ -1,0 +1,152 @@
+name: Build Universal APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - master
+    tags:
+      - "v*"
+  pull_request:
+
+permissions:
+  contents: write # only used to attach the APK to a GitHub release when a v* tag is pushed
+
+env:
+  RUST_TOOLCHAIN: "1.100.1"
+  RUST_TARGETS: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    env:
+      KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEYSTORE_ENTRY_ALIAS: ${{ secrets.KEYSTORE_ENTRY_ALIAS }}
+      KEYSTORE_ENTRY_PASSWORD: ${{ secrets.KEYSTORE_ENTRY_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: ${{ env.RUST_TARGETS }}
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Test Rust core (host)
+        working-directory: rust
+        run: |
+          cargo test --locked
+          # The lean (no_std) variant must also build; on the host it is forced with this variable.
+          POT_HELPER_FORCE_LEAN=1 cargo build --release --locked
+
+      - name: Build native libraries
+        working-directory: rust
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          build() {
+            cargo ndk \
+              -t arm64-v8a -t armeabi-v7a -t x86 -t x86_64 \
+              --platform 26 \
+              -o ../app/src/main/jniLibs \
+              build --release --locked "$@"
+          }
+          # The default is the lean no_std build. If it ever fails to link on some toolchain,
+          # fall back to the std build instead of failing the whole release.
+          if ! build; then
+            echo "::warning::lean (no_std) build failed, falling back to the std build"
+            build --no-default-features
+          fi
+          ls -l ../app/src/main/jniLibs/*/libpot_helper.so
+
+      # A symbol that none of the libraries the .so depends on exports only fails on the phone,
+      # at load time (UnsatisfiedLinkError). Check it here against the NDK's API 26 stubs.
+      - name: Check native library symbols
+        working-directory: app/src/main/jniLibs
+        run: |
+          NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          LIBS="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib"
+          declare -A TRIPLE=(
+            [arm64-v8a]=aarch64-linux-android
+            [armeabi-v7a]=arm-linux-androideabi
+            [x86]=i686-linux-android
+            [x86_64]=x86_64-linux-android
+          )
+          status=0
+          for abi in "${!TRIPLE[@]}"; do
+            so="$abi/libpot_helper.so"
+            needed=$("$BIN/llvm-readelf" -d "$so" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
+            echo "$abi NEEDED: $(echo $needed)"
+            # libc.so comes in through liblog.so even when it is not a direct NEEDED entry, so its
+            # symbols resolve. libdl.so does not: that is how dlsym failed on the phone.
+            exports=$(for lib in $needed libc.so; do
+              "$BIN/llvm-nm" -D --defined-only "$LIBS/${TRIPLE[$abi]}/26/$lib" | awk '{print $NF}'
+            done | sed 's/@.*//' | sort -u)
+            missing=$("$BIN/llvm-nm" -D --undefined-only "$so" | awk '$1=="U"{print $2}' \
+              | sed 's/@.*//' | sort -u | comm -23 - <(echo "$exports"))
+            if [ -n "$missing" ]; then
+              echo "::error::$abi: symbols no NEEDED library exports: $(echo $missing)"
+              status=1
+            fi
+          done
+          exit $status
+
+      - name: Setup keystore
+        if: ${{ env.KEYSTORE_B64 != '' }}
+        run: echo "$KEYSTORE_B64" | base64 -d > app/keystore.jks
+
+      - name: Cache Gradle
+        uses: burrunan/gradle-cache-action@v3
+
+      - name: Build universal release APK
+        env:
+          _JAVA_OPTIONS: "-Djava.awt.headless=true"
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleRelease -PskipRust=true
+
+      - name: Verify APK contents
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
+          echo "APK: $APK"
+          unzip -l "$APK" | grep -E "lib/.*/libpot_helper.so"
+          test "$(unzip -l "$APK" | grep -c 'libpot_helper.so')" -eq 4
+
+      - name: Collect APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/*.apk dist/RustPotHelper-universal.apk
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: RustPotHelper-universal
+          path: dist/RustPotHelper-universal.apk
+
+      - name: Attach to release
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        uses: softprops/action-gh-release@v3
+        with:
+          name: RustPotHelper ${{ github.ref_name }}
+          files: dist/RustPotHelper-universal.apk
+          generate_release_notes: true
+          fail_on_unmatched_files: true
